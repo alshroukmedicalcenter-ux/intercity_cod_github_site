@@ -1,0 +1,1302 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>منظومة الشحن والتوصيل بين المدن — تتبع QR وتسوية COD</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap');
+    body {
+      font-family: 'Cairo', 'Noto Sans Arabic', system-ui, -apple-system, sans-serif;
+      background-color: #f1f5f9;
+      color: #0f172a;
+    }
+    .tab-active {
+      background-color: #0f2942;
+      color: #ffffff;
+    }
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #ffffff; }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-5 left-5 z-50 hidden items-center gap-2 rounded-xl bg-slate-900 text-white px-4 py-3 shadow-xl text-sm font-semibold transition-all">
+    <span id="toastMsg"></span>
+  </div>
+
+  <!-- Login / Role Gate Screen -->
+  <div id="loginGate" class="fixed inset-0 z-50 bg-[#0f2942]/95 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-3xl max-w-4xl w-full p-6 sm:p-8 shadow-2xl space-y-5 my-auto">
+      <div class="text-center space-y-1.5">
+        <div class="w-12 h-12 rounded-2xl bg-teal-600 text-white flex items-center justify-center mx-auto shadow-lg">
+          <i data-lucide="shield-check" class="w-7 h-7"></i>
+        </div>
+        <h2 class="text-xl sm:text-2xl font-extrabold text-[#0f2942]">بوابة الدخول الموحدة — التحقق بكلمة المرور (RBAC)</h2>
+        <p class="text-xs sm:text-sm text-slate-500">أدخل اسم المستخدم وكلمة المرور (الافتراضية للتجربة: <strong class="font-mono text-[#0f2942]">123456</strong>) أو اختر حساباً للتعبئة السريعة</p>
+      </div>
+
+      <form id="loginForm" class="bg-slate-50 border border-slate-200 rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+        <div class="sm:col-span-5">
+          <label class="block text-xs font-bold text-slate-700 mb-1">اسم المستخدم (Username)</label>
+          <input id="loginUsername" type="text" required value="admin" placeholder="مثال: admin أو merchant1" class="w-full rounded-xl border-slate-300 border px-3 py-2 text-sm font-mono bg-white focus:ring-2 focus:ring-teal-500 outline-none" />
+        </div>
+        <div class="sm:col-span-4">
+          <label class="block text-xs font-bold text-slate-700 mb-1">كلمة المرور (Password)</label>
+          <input id="loginPassword" type="password" required value="123456" placeholder="••••••" class="w-full rounded-xl border-slate-300 border px-3 py-2 text-sm font-mono bg-white focus:ring-2 focus:ring-teal-500 outline-none" />
+        </div>
+        <div class="sm:col-span-3">
+          <button type="submit" class="w-full bg-[#0f2942] hover:bg-slate-800 text-white font-bold py-2.5 px-4 rounded-xl text-sm transition">
+            تسجيل الدخول
+          </button>
+        </div>
+        <div id="loginError" class="sm:col-span-12 hidden text-xs font-bold text-rose-600 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2"></div>
+      </form>
+
+      <div>
+        <div class="text-xs font-bold text-slate-500 mb-2">حسابات الدخول المتاحة (اضغط على أي حساب لتعبئة بياناته):</div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 max-h-60 overflow-y-auto pr-1" id="roleCardsGrid"></div>
+      </div>
+
+      <div class="text-center text-xs text-slate-400">
+        يمكن لمدير النظام أو مدير الفرع إنشاء حسابات تجار وفروع جديدة بكلمات مرور خاصة من تبويب "الحسابات والتجار"
+      </div>
+    </div>
+  </div>
+
+  <!-- Top Navigation -->
+  <header class="no-print bg-[#0f2942] text-white shadow-md sticky top-0 z-40">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-teal-600 flex items-center justify-center shadow">
+          <i data-lucide="package-check" class="w-6 h-6 text-white"></i>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-extrabold leading-tight">منظومة الشحن والتوصيل بين المدن</h1>
+          <p class="text-xs text-slate-300" id="activeRoleBanner">تتبع الطرود برمز QR وتسوية مبالغ الدفع عند الاستلام (COD)</p>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="flex items-center gap-1.5 bg-slate-800 px-3 py-1.5 rounded-lg text-xs">
+          <span class="text-slate-300">المستخدم الحالي:</span>
+          <strong id="currentRoleBadge" class="text-teal-300">مدير النظام</strong>
+        </div>
+        <button id="btnSwitchRole" class="text-xs bg-teal-600 hover:bg-teal-500 px-3 py-1.5 rounded-lg font-bold transition">
+          تبديل الحساب / الدور
+        </button>
+        <button id="btnResetDemo" class="text-xs bg-slate-700 hover:bg-slate-600 px-3 py-1.5 rounded-lg font-semibold transition">
+          إعادة ضبط البيانات
+        </button>
+      </div>
+    </div>
+    <!-- Tabs (Filtered dynamically by Role) -->
+    <nav class="bg-white text-slate-700 border-b border-slate-200">
+      <div class="max-w-7xl mx-auto px-4 flex overflow-x-auto gap-1 py-2" id="navTabs">
+        <button data-tab="dashboard" class="tab-btn flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold whitespace-nowrap hover:bg-slate-100 transition">
+          <i data-lucide="layout-dashboard" class="w-4 h-4"></i> لوحة القيادة
+        </button>
+        <button data-tab="shipments" class="tab-btn flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold whitespace-nowrap hover:bg-slate-100 transition">
+          <i data-lucide="qr-code" class="w-4 h-4"></i> شاشة التاجر والطرود
+        </button>
+        <button data-tab="scanner" class="tab-btn flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold whitespace-nowrap hover:bg-slate-100 transition">
+          <i data-lucide="scan-line" class="w-4 h-4"></i> المسح الميداني والتتبع
+        </button>
+        <button data-tab="settlement" class="tab-btn flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold whitespace-nowrap hover:bg-slate-100 transition">
+          <i data-lucide="banknote" class="w-4 h-4"></i> شاشة تسوية COD
+        </button>
+        <button data-tab="tariffs" class="tab-btn flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold whitespace-nowrap hover:bg-slate-100 transition">
+          <i data-lucide="map-pin" class="w-4 h-4"></i> المدن والتعرفات
+        </button>
+        <button data-tab="users" class="tab-btn flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold whitespace-nowrap hover:bg-slate-100 transition">
+          <i data-lucide="users" class="w-4 h-4"></i> الحسابات والتجار
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 py-6">
+
+    <!-- TAB 1: DASHBOARD -->
+    <section id="tab-dashboard" class="tab-panel space-y-6">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" id="kpiCards"></div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200">
+          <h2 class="text-base font-bold text-[#0f2942] mb-3">توزيع الطرود حسب مسارات المدن</h2>
+          <div class="relative h-64">
+            <canvas id="routesChart"></canvas>
+          </div>
+        </div>
+        <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200">
+          <h2 class="text-base font-bold text-[#0f2942] mb-3">ملخص مبالغ الدفع عند الاستلام (د.ل)</h2>
+          <div class="relative h-64">
+            <canvas id="codChart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-base font-bold text-[#0f2942]">أحدث حركات مسح QR بين المدن</h2>
+          <span class="text-xs text-slate-500">تحديث لحظي لسلسلة الحيازة</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-right">
+            <thead class="bg-slate-50 text-slate-600 border-b">
+              <tr>
+                <th class="py-2.5 px-3">رقم التتبع</th>
+                <th class="py-2.5 px-3">المسار</th>
+                <th class="py-2.5 px-3">الحالة الحالية</th>
+                <th class="py-2.5 px-3">قيمة COD</th>
+                <th class="py-2.5 px-3">آخر تحديث</th>
+              </tr>
+            </thead>
+            <tbody id="recentActivityBody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: SHIPMENTS & QR GENERATOR -->
+    <section id="tab-shipments" class="tab-panel hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- Create Shipment Form -->
+        <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 lg:col-span-1">
+          <h2 class="text-base font-bold text-[#0f2942] mb-4 flex items-center gap-2">
+            <i data-lucide="plus-circle" class="w-5 h-5 text-teal-600"></i> إنشاء شحنة وتوليد QR
+          </h2>
+          <form id="createShipmentForm" class="space-y-3 text-sm">
+            <div>
+              <label class="block font-semibold mb-1">التاجر المرسل</label>
+              <select id="fMerchant" class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-teal-600" required>
+                <option value="متجر النخبة للإلكترونيات">متجر النخبة للإلكترونيات</option>
+                <option value="أزياء المتوسط">أزياء المتوسط</option>
+                <option value="تجهيزات الواحة">تجهيزات الواحة</option>
+              </select>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block font-semibold mb-1">مدينة الإرسال</label>
+                <select id="fOrigin" class="w-full rounded-lg border border-slate-300 px-2.5 py-2" required></select>
+              </div>
+              <div>
+                <label class="block font-semibold mb-1">مدينة الوجهة</label>
+                <select id="fDest" class="w-full rounded-lg border border-slate-300 px-2.5 py-2" required></select>
+              </div>
+            </div>
+            <div>
+              <label class="block font-semibold mb-1">اسم المستلم</label>
+              <input id="fRecName" type="text" placeholder="مثال: سالم محمد الفيتوري" class="w-full rounded-lg border border-slate-300 px-3 py-2" required />
+            </div>
+            <div>
+              <label class="block font-semibold mb-1">هاتف المستلم</label>
+              <input id="fRecPhone" type="tel" placeholder="091-XXXXXXX" class="w-full rounded-lg border border-slate-300 px-3 py-2" required />
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block font-semibold mb-1">الوزن (كجم)</label>
+                <input id="fWeight" type="number" step="0.5" min="0.5" value="2" class="w-full rounded-lg border border-slate-300 px-3 py-2" required />
+              </div>
+              <div>
+                <label class="block font-semibold mb-1">مبلغ COD (د.ل)</label>
+                <input id="fCod" type="number" step="1" min="0" value="180" class="w-full rounded-lg border border-slate-300 px-3 py-2" required />
+              </div>
+            </div>
+            <div class="bg-slate-50 rounded-xl p-3 border border-slate-200 text-xs space-y-1">
+              <div class="flex justify-between"><span>رسوم الشحن المحسوبة:</span><strong id="previewFee" class="text-[#0f2942]">28.00 د.ل</strong></div>
+              <div class="flex justify-between"><span>صافي مستحق التاجر المتوقع:</span><strong id="previewNet" class="text-teal-700">152.00 د.ل</strong></div>
+            </div>
+            <button type="submit" class="w-full bg-[#0f2942] hover:bg-slate-800 text-white font-bold py-2.5 rounded-xl transition">
+              اعتماد الشحنة وتوليد QR
+            </button>
+          </form>
+        </div>
+
+        <!-- Shipments List -->
+        <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 lg:col-span-2">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <h2 class="text-base font-bold text-[#0f2942]">سجل الشحنات وبوالص QR</h2>
+            <div class="flex flex-wrap gap-2">
+              <input id="searchShipments" type="text" placeholder="بحث برقم التتبع أو المستلم..." class="text-sm rounded-lg border border-slate-300 px-3 py-1.5" />
+              <select id="filterStatus" class="text-sm rounded-lg border border-slate-300 px-2.5 py-1.5">
+                <option value="ALL">جميع الحالات</option>
+                <option value="CREATED">تم الإنشاء</option>
+                <option value="AT_HUB">في مركز الفرز</option>
+                <option value="IN_TRANSIT">قيد النقل بين المدن</option>
+                <option value="ARRIVED_DEST">وصل فرع الوجهة</option>
+                <option value="OUT_FOR_DELIVERY">مع المندوب</option>
+                <option value="DELIVERED">تم التسليم (COD)</option>
+                <option value="SETTLED">تمت التسوية</option>
+                <option value="RETURNED">مرتجع</option>
+              </select>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm text-right">
+              <thead class="bg-slate-50 text-slate-600 border-b">
+                <tr>
+                  <th class="py-2.5 px-2">رقم التتبع</th>
+                  <th class="py-2.5 px-2">التاجر والمستلم</th>
+                  <th class="py-2.5 px-2">المسار</th>
+                  <th class="py-2.5 px-2">مبلغ COD</th>
+                  <th class="py-2.5 px-2">الحالة</th>
+                  <th class="py-2.5 px-2">إجراءات</th>
+                </tr>
+              </thead>
+              <tbody id="shipmentsTableBody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: QR SCANNER & LIVE TRACKING -->
+    <section id="tab-scanner" class="tab-panel hidden space-y-6">
+      <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200">
+        <div class="flex flex-wrap items-center justify-between gap-4 mb-5">
+          <div>
+            <h2 class="text-base font-bold text-[#0f2942]" id="scannerHeading">محاكي مسح رمز QR والتتبع اللحظي</h2>
+            <p class="text-xs text-slate-500" id="scannerSubheading">اختر طرداً أو أدخل رقم التتبع لمحاكاة مسح نقاط العبور والتحقق من التوقيع الرقمي HMAC</p>
+          </div>
+          <div class="flex gap-2 w-full sm:w-auto">
+            <input id="trackInput" type="text" placeholder="أدخل رقم التتبع مثل LY-TRP-BNG-004821" class="flex-1 sm:w-72 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+            <button id="btnTrackLookup" class="bg-teal-600 hover:bg-teal-700 text-white font-bold px-4 py-2 rounded-lg text-sm transition">
+              فحص / مسح
+            </button>
+          </div>
+        </div>
+
+        <div id="quickTrackChips" class="flex flex-wrap gap-2 mb-5"></div>
+
+        <div id="trackingResult" class="grid grid-cols-1 lg:grid-cols-3 gap-6"></div>
+      </div>
+    </section>
+
+    <!-- TAB 4: COD SETTLEMENT ENGINE -->
+    <section id="tab-settlement" class="tab-panel hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 lg:col-span-2">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div>
+              <h2 class="text-base font-bold text-[#0f2942]">الطرود المسلمة المستحقة للتسوية (COD Ledger)</h2>
+              <p class="text-xs text-slate-500">اختر التاجر وحدد الطرود المسلمة لإغلاق عهدة المناديب وإصدار دفعة تسوية</p>
+            </div>
+            <select id="settleMerchantFilter" class="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold">
+              <option value="ALL">جميع التجار</option>
+              <option value="متجر النخبة للإلكترونيات">متجر النخبة للإلكترونيات</option>
+              <option value="أزياء المتوسط">أزياء المتوسط</option>
+              <option value="تجهيزات الواحة">تجهيزات الواحة</option>
+            </select>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm text-right">
+              <thead class="bg-slate-50 text-slate-600 border-b">
+                <tr>
+                  <th class="py-2.5 px-2"><input type="checkbox" id="selectAllPending" class="rounded" /></th>
+                  <th class="py-2.5 px-2">رقم التتبع</th>
+                  <th class="py-2.5 px-2">التاجر</th>
+                  <th class="py-2.5 px-2">المحصّل (COD)</th>
+                  <th class="py-2.5 px-2">رسوم الشحن</th>
+                  <th class="py-2.5 px-2">صافي التاجر</th>
+                </tr>
+              </thead>
+              <tbody id="pendingSettlementBody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 space-y-4">
+          <h2 class="text-base font-bold text-[#0f2942]">ملخص دفعة التسوية الجديدة</h2>
+          <div class="space-y-2 text-sm bg-slate-50 p-4 rounded-xl border border-slate-200">
+            <div class="flex justify-between"><span>عدد الطرود المحددة:</span><strong id="sumCount">0</strong></div>
+            <div class="flex justify-between"><span>إجمالي COD المحصّل:</span><strong id="sumGross">0.00 د.ل</strong></div>
+            <div class="flex justify-between"><span>إجمالي رسوم الشحن:</span><strong id="sumFees" class="text-amber-700">0.00 د.ل</strong></div>
+            <hr class="border-slate-200" />
+            <div class="flex justify-between text-base"><span>صافي الصرف للتاجر:</span><strong id="sumNet" class="text-teal-700">0.00 د.ل</strong></div>
+          </div>
+          <button id="btnExecuteBatch" class="w-full bg-teal-600 hover:bg-teal-700 text-white font-bold py-2.5 rounded-xl transition disabled:opacity-50">
+            اعتماد وإغلاق دفعة التسوية
+          </button>
+
+          <div>
+            <h3 class="text-sm font-bold text-[#0f2942] mb-2">سجل الدفعات المغلقة (Batches)</h3>
+            <div id="batchesList" class="space-y-2 max-h-60 overflow-y-auto text-xs"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: CITIES & TARIFFS -->
+    <section id="tab-tariffs" class="tab-panel hidden space-y-6">
+      <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200">
+        <h2 class="text-base font-bold text-[#0f2942] mb-2">شبكة المدن الليبية وتعرفة الشحن بين المدن</h2>
+        <p class="text-xs text-slate-500 mb-4">يُحسب السعر تلقائياً عند إنشاء الشحنة: الرسوم الأساسية + (الوزن الزائد عن 1 كجم × تعرفة الكجم الإضافي)</p>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-right">
+            <thead class="bg-[#0f2942] text-white">
+              <tr>
+                <th class="py-2.5 px-3">مسار النقل بين المدن</th>
+                <th class="py-2.5 px-3">التعرفة الأساسية (حتى 1 كجم)</th>
+                <th class="py-2.5 px-3">لكل كجم إضافي</th>
+                <th class="py-2.5 px-3">زمن التوصيل المتوقع (SLA)</th>
+              </tr>
+            </thead>
+            <tbody id="tariffsTableBody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 6: USERS & MERCHANTS MANAGEMENT (ADMIN & HUB) -->
+    <section id="tab-users" class="tab-panel hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200">
+          <h2 class="text-base font-bold text-[#0f2942] mb-1">إنشاء حساب مستخدم / تاجر جديد</h2>
+          <p class="text-xs text-slate-500 mb-4">يُنشئ المدير أو مدير الفرع حساب التاجر أو المندوب بكلمة مرور خاصة (الافتراضية: 123456)</p>
+          <form id="createUserForm" class="space-y-3 text-sm">
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">نوع الحساب (الدور)</label>
+              <select id="uRole" class="w-full rounded-lg border-slate-300 border px-3 py-2 bg-slate-50">
+                <option value="MERCHANT">تاجر (Merchant)</option>
+                <option value="HUB">مدير فرع (Hub Manager)</option>
+                <option value="COURIER">مندوب توصيل (Courier)</option>
+                <option value="ACCOUNTANT">محاسب مالي (Accountant)</option>
+                <option value="CUSTOMER">مستلم / زبون (Customer)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">الاسم الكامل / اسم المتجر</label>
+              <input id="uName" type="text" required placeholder="مثال: شركة الأفق للتجارة" class="w-full rounded-lg border-slate-300 border px-3 py-2" />
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">اسم المستخدم</label>
+                <input id="uUsername" type="text" required placeholder="merchant4" class="w-full rounded-lg border-slate-300 border px-3 py-2 font-mono text-left" dir="ltr" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">كلمة المرور</label>
+                <input id="uPassword" type="text" required value="123456" class="w-full rounded-lg border-slate-300 border px-3 py-2 font-mono text-left" dir="ltr" />
+              </div>
+            </div>
+            <div id="uExtraWrap">
+              <label id="uExtraLabel" class="block text-xs font-bold text-slate-600 mb-1">الفرع / الهاتف (اختياري)</label>
+              <input id="uExtra" type="text" placeholder="مثال: TRP أو 091-1234567" class="w-full rounded-lg border-slate-300 border px-3 py-2" />
+            </div>
+            <button type="submit" class="w-full bg-teal-600 hover:bg-teal-700 text-white font-bold py-2.5 rounded-xl transition">
+              إنشاء الحساب وتفعيل الدخول
+            </button>
+          </form>
+        </div>
+
+        <div class="lg:col-span-2 bg-white rounded-2xl p-5 shadow-sm border border-slate-200">
+          <h2 class="text-base font-bold text-[#0f2942] mb-4">سجل الحسابات والتجار المسجلين في المنظومة</h2>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm text-right">
+              <thead class="bg-[#0f2942] text-white">
+                <tr>
+                  <th class="py-2.5 px-3">الاسم / المتجر</th>
+                  <th class="py-2.5 px-3">الدور</th>
+                  <th class="py-2.5 px-3">اسم المستخدم</th>
+                  <th class="py-2.5 px-3">كلمة المرور</th>
+                  <th class="py-2.5 px-3">النطاق</th>
+                  <th class="py-2.5 px-3">إجراء</th>
+                </tr>
+              </thead>
+              <tbody id="usersTableBody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- QR Waybill Modal -->
+  <div id="qrModal" class="fixed inset-0 z-50 hidden bg-slate-900/60 items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between border-b pb-3 no-print">
+        <h3 class="font-extrabold text-[#0f2942]">بوليصة الشحن الرقمية (QR Waybill)</h3>
+        <button id="closeQrModal" class="text-slate-400 hover:text-slate-700 font-bold text-lg">&times;</button>
+      </div>
+      <div id="waybillContent" class="border-2 border-dashed border-slate-300 rounded-xl p-4 space-y-3 text-sm">
+        <div class="flex justify-between items-center">
+          <span class="font-extrabold text-[#0f2942] text-base" id="wbCode"></span>
+          <span class="bg-teal-100 text-teal-800 text-xs font-bold px-2 py-0.5 rounded" id="wbRoute"></span>
+        </div>
+        <div class="flex justify-center py-2">
+          <div id="wbQrBox" class="p-2 bg-white border border-slate-200 rounded-lg"></div>
+        </div>
+        <div class="grid grid-cols-2 gap-2 text-xs bg-slate-50 p-3 rounded-lg">
+          <div><span class="text-slate-500">التاجر:</span> <strong id="wbMerchant"></strong></div>
+          <div><span class="text-slate-500">المستلم:</span> <strong id="wbRec"></strong></div>
+          <div><span class="text-slate-500">الهاتف:</span> <strong id="wbPhone"></strong></div>
+          <div><span class="text-slate-500">الوزن:</span> <strong id="wbWeight"></strong></div>
+        </div>
+        <div class="bg-amber-50 border border-amber-200 rounded-lg p-2.5 text-center">
+          <span class="text-xs text-amber-800 block">المبلغ المطلوب تحصيله عند الاستلام (COD)</span>
+          <strong class="text-lg text-amber-900" id="wbCod"></strong>
+        </div>
+        <div class="text-[10px] text-slate-400 text-center font-mono break-all" id="wbSig"></div>
+      </div>
+      <div class="flex gap-2 no-print">
+        <button id="btnPrintWaybill" class="flex-1 bg-[#0f2942] text-white font-bold py-2 rounded-xl text-sm">طباعة البوليصة</button>
+        <button id="btnGoTrackModal" class="flex-1 bg-teal-600 text-white font-bold py-2 rounded-xl text-sm">فتح في التتبع</button>
+      </div>
+    </div>
+  </div>
+
+  <footer class="no-print bg-white border-t border-slate-200 py-4 text-center text-xs text-slate-500">
+    منظومة شركات الشحن والتوصيل بين المدن — جامعة أفريقيا للعلوم الإنسانية والتطبيقية • قسم علوم الحاسوب 2026–2027
+  </footer>
+
+  <script>
+    const ROLES = {
+      ADMIN: {
+        id: "ADMIN", title: "مدير النظام (Admin)", icon: "shield",
+        desc: "صلاحية كاملة على جميع الشاشات وكافة الشركات والفروع",
+        tabs: ["dashboard", "shipments", "scanner", "settlement", "tariffs", "users"],
+        defaultTab: "dashboard",
+        allowedTransitions: ["AT_HUB", "IN_TRANSIT", "ARRIVED_DEST", "OUT_FOR_DELIVERY", "DELIVERED", "RETURNED"]
+      },
+      MERCHANT: {
+        id: "MERCHANT", title: "التاجر (متجر النخبة)", icon: "store",
+        merchantScope: "متجر النخبة للإلكترونيات",
+        desc: "عرض وإدارة طرود متجر النخبة للإلكترونيات فقط",
+        tabs: ["shipments", "scanner", "tariffs"],
+        defaultTab: "shipments",
+        allowedTransitions: []
+      },
+      HUB: {
+        id: "HUB", title: "مدير الفرع (فرع طرابلس)", icon: "warehouse",
+        branchScope: "TRP",
+        desc: "إدارة ومسح الطرود الصادرة من فرع طرابلس أو الواردة إليه فقط",
+        tabs: ["dashboard", "scanner", "tariffs", "users"],
+        defaultTab: "scanner",
+        allowedTransitions: ["AT_HUB", "IN_TRANSIT", "ARRIVED_DEST", "OUT_FOR_DELIVERY"]
+      },
+      COURIER: {
+        id: "COURIER", title: "مندوب التوصيل (الميداني)", icon: "truck",
+        desc: "عرض الطرود المسندة للتوصيل الميداني وتحصيل COD فقط",
+        tabs: ["scanner"],
+        defaultTab: "scanner",
+        allowedTransitions: ["DELIVERED", "RETURNED"]
+      },
+      ACCOUNTANT: {
+        id: "ACCOUNTANT", title: "المحاسب المالي (Finance)", icon: "calculator",
+        desc: "مطابقة عهدة المناديب واعتماد دفعات التسوية المالية",
+        tabs: ["dashboard", "settlement"],
+        defaultTab: "settlement",
+        allowedTransitions: []
+      },
+      CUSTOMER: {
+        id: "CUSTOMER", title: "المستلم (أحمد السنوسي)", icon: "user-check",
+        customerPhone: "091-4421109",
+        desc: "تتبع طرودك الشخصية ومعرفة قيمة الدفع عند الاستلام فقط",
+        tabs: ["scanner"],
+        defaultTab: "scanner",
+        allowedTransitions: []
+      }
+    };
+
+    function getScopedShipments() {
+      if (!activeUser || activeRole === "ADMIN" || activeRole === "ACCOUNTANT") return state.shipments;
+      if (activeRole === "MERCHANT") return state.shipments.filter(s => s.merchant === activeUser.merchantScope);
+      if (activeRole === "HUB") return state.shipments.filter(s => s.origin === activeUser.branchScope || s.dest === activeUser.branchScope);
+      if (activeRole === "COURIER") return state.shipments.filter(s => ["OUT_FOR_DELIVERY", "DELIVERED", "RETURNED"].includes(s.status));
+      if (activeRole === "CUSTOMER") return state.shipments.filter(s => s.recPhone === activeUser.customerPhone);
+      return state.shipments;
+    }
+
+    const CITIES = [
+      { code: "TRP", name: "طرابلس" },
+      { code: "BNG", name: "بنغازي" },
+      { code: "MSR", name: "مصراتة" },
+      { code: "SEB", name: "سبها" },
+      { code: "ZAW", name: "الزاوية" },
+      { code: "BAY", name: "البيضاء" },
+      { code: "TOB", name: "طبرق" }
+    ];
+
+    const ROUTE_RULES = [
+      { a: "TRP", b: "BNG", base: 25, extra: 3, sla: "24 ساعة" },
+      { a: "TRP", b: "MSR", base: 15, extra: 2, sla: "12 ساعة" },
+      { a: "TRP", b: "SEB", base: 35, extra: 4, sla: "36 ساعة" },
+      { a: "TRP", b: "ZAW", base: 10, extra: 1.5, sla: "6 ساعات" },
+      { a: "BNG", b: "BAY", base: 15, extra: 2, sla: "12 ساعة" },
+      { a: "BNG", b: "TOB", base: 20, extra: 2.5, sla: "18 ساعة" },
+      { a: "MSR", b: "BNG", base: 22, extra: 3, sla: "20 ساعة" },
+      { a: "BNG", b: "SEB", base: 40, extra: 4, sla: "48 ساعة" }
+    ];
+
+    const STATUS_META = {
+      CREATED: { label: "تم الإنشاء", color: "bg-slate-100 text-slate-700", step: 1 },
+      AT_HUB: { label: "في مركز الفرز", color: "bg-blue-100 text-blue-800", step: 2 },
+      IN_TRANSIT: { label: "قيد النقل بين المدن", color: "bg-indigo-100 text-indigo-800", step: 3 },
+      ARRIVED_DEST: { label: "وصل فرع الوجهة", color: "bg-cyan-100 text-cyan-800", step: 4 },
+      OUT_FOR_DELIVERY: { label: "مع المندوب للتوصيل", color: "bg-amber-100 text-amber-800", step: 5 },
+      DELIVERED: { label: "تم التسليم (COD)", color: "bg-emerald-100 text-emerald-800", step: 6 },
+      SETTLED: { label: "تمت التسوية المالية", color: "bg-teal-100 text-teal-900", step: 7 },
+      RETURNED: { label: "مرتجع للتاجر", color: "bg-rose-100 text-rose-800", step: 0 }
+    };
+
+    const NEXT_TRANSITIONS = {
+      CREATED: [{ to: "AT_HUB", label: "مسح استلام بمركز الفرز" }],
+      AT_HUB: [{ to: "IN_TRANSIT", label: "مسح شحن بين المدن" }],
+      IN_TRANSIT: [{ to: "ARRIVED_DEST", label: "مسح وصول لفرع الوجهة" }],
+      ARRIVED_DEST: [{ to: "OUT_FOR_DELIVERY", label: "إسناد لمندوب التوصيل" }],
+      OUT_FOR_DELIVERY: [
+        { to: "DELIVERED", label: "تأكيد التسليم وتحصيل COD" },
+        { to: "RETURNED", label: "تسجيل تعذر / مرتجع" }
+      ]
+    };
+
+    const DEFAULT_USERS = [
+      { id: "u1", username: "admin", password: "123456", role: "ADMIN", name: "مدير النظام العام", scopeText: "كافة الفروع والتجار" },
+      { id: "u2", username: "hub_trp", password: "123456", role: "HUB", name: "مدير فرع طرابلس", branchScope: "TRP", scopeText: "فرع طرابلس (TRP)" },
+      { id: "u3", username: "merchant1", password: "123456", role: "MERCHANT", name: "متجر النخبة للإلكترونيات", merchantScope: "متجر النخبة للإلكترونيات", scopeText: "طرود متجر النخبة فقط" },
+      { id: "u4", username: "merchant2", password: "123456", role: "MERCHANT", name: "أزياء المتوسط", merchantScope: "أزياء المتوسط", scopeText: "طرود أزياء المتوسط فقط" },
+      { id: "u5", username: "merchant3", password: "123456", role: "MERCHANT", name: "تجهيزات الواحة", merchantScope: "تجهيزات الواحة", scopeText: "طرود تجهيزات الواحة فقط" },
+      { id: "u6", username: "courier1", password: "123456", role: "COURIER", name: "المندوب الميداني: خالد", scopeText: "طرود التوصيل الميداني" },
+      { id: "u7", username: "accountant", password: "123456", role: "ACCOUNTANT", name: "المحاسب المالي", scopeText: "التسويات المالية والعهدة" },
+      { id: "u8", username: "customer1", password: "123456", role: "CUSTOMER", name: "أحمد علي السنوسي", customerPhone: "091-4421109", scopeText: "طرود الهاتف 091-4421109" }
+    ];
+
+    const DEFAULT_STATE = {
+      seq: 4826,
+      users: DEFAULT_USERS,
+      shipments: [
+        {
+          code: "LY-TRP-BNG-004821", merchant: "متجر النخبة للإلكترونيات", origin: "TRP", dest: "BNG",
+          recName: "أحمد علي السنوسي", recPhone: "091-4421109", weight: 2, cod: 245, fee: 28,
+          status: "DELIVERED", settled: false, sig: "hmac256:9f4a21c8e7b10d3a",
+          events: [
+            { status: "CREATED", actor: "التاجر", time: "2026-12-11 09:15" },
+            { status: "AT_HUB", actor: "فرع طرابلس المركزي", time: "2026-12-11 11:30" },
+            { status: "IN_TRANSIT", actor: "خط النقل الساحلي", time: "2026-12-11 14:00" },
+            { status: "ARRIVED_DEST", actor: "فرع بنغازي", time: "2026-12-12 08:20" },
+            { status: "OUT_FOR_DELIVERY", actor: "المندوب: خالد", time: "2026-12-12 10:00" },
+            { status: "DELIVERED", actor: "المندوب: خالد (تحصيل 245 د.ل)", time: "2026-12-12 13:45" }
+          ]
+        },
+        {
+          code: "LY-TRP-MSR-004822", merchant: "متجر النخبة للإلكترونيات", origin: "TRP", dest: "MSR",
+          recName: "فاطمة عمر المصراتي", recPhone: "092-7782311", weight: 1, cod: 160, fee: 15,
+          status: "DELIVERED", settled: false, sig: "hmac256:4c8e12b9a3d01f22",
+          events: [
+            { status: "CREATED", actor: "التاجر", time: "2026-12-12 08:00" },
+            { status: "IN_TRANSIT", actor: "خط طرابلس-مصراتة", time: "2026-12-12 10:15" },
+            { status: "DELIVERED", actor: "المندوب: طارق (تحصيل 160 د.ل)", time: "2026-12-12 16:20" }
+          ]
+        },
+        {
+          code: "LY-BNG-SEB-004823", merchant: "أزياء المتوسط", origin: "BNG", dest: "SEB",
+          recName: "محمد صالح المهدي", recPhone: "091-9930124", weight: 3, cod: 320, fee: 48,
+          status: "IN_TRANSIT", settled: false, sig: "hmac256:7d1e9a4b2c5f8011",
+          events: [
+            { status: "CREATED", actor: "التاجر", time: "2026-12-12 09:40" },
+            { status: "AT_HUB", actor: "فرع بنغازي", time: "2026-12-12 12:10" },
+            { status: "IN_TRANSIT", actor: "ناقل الجنوب", time: "2026-12-12 15:30" }
+          ]
+        },
+        {
+          code: "LY-TRP-ZAW-004824", merchant: "تجهيزات الواحة", origin: "TRP", dest: "ZAW",
+          recName: "عادل مصطفى الزاوي", recPhone: "094-5112098", weight: 1.5, cod: 120, fee: 10.75,
+          status: "OUT_FOR_DELIVERY", settled: false, sig: "hmac256:2b6f3d8e1a9c4077",
+          events: [
+            { status: "CREATED", actor: "التاجر", time: "2026-12-12 10:00" },
+            { status: "ARRIVED_DEST", actor: "فرع الزاوية", time: "2026-12-12 13:15" },
+            { status: "OUT_FOR_DELIVERY", actor: "المندوب: أنس", time: "2026-12-13 08:30" }
+          ]
+        },
+        {
+          code: "LY-MSR-BNG-004825", merchant: "أزياء المتوسط", origin: "MSR", dest: "BNG",
+          recName: "هدى إبراهيم", recPhone: "092-3349012", weight: 1, cod: 210, fee: 22,
+          status: "SETTLED", settled: true, sig: "hmac256:8e3c1f5a7b2d9044",
+          events: [
+            { status: "CREATED", actor: "التاجر", time: "2026-12-10 09:00" },
+            { status: "DELIVERED", actor: "المندوب: وسام", time: "2026-12-11 14:20" },
+            { status: "SETTLED", actor: "المحاسب (BATCH-2026-0091)", time: "2026-12-12 11:00" }
+          ]
+        }
+      ],
+      batches: [
+        {
+          batchCode: "BATCH-2026-0091", merchant: "أزياء المتوسط", count: 1,
+          gross: 210, fees: 22, net: 188, date: "2026-12-12 11:00"
+        }
+      ]
+    };
+
+    let state;
+    let activeRole = "ADMIN";
+    let activeUser = DEFAULT_USERS[0];
+    try {
+      const saved = localStorage.getItem("intercity_cod_state_v2");
+      state = saved ? JSON.parse(saved) : structuredClone(DEFAULT_STATE);
+      if (!state.users || !state.users.length) state.users = structuredClone(DEFAULT_USERS);
+    } catch {
+      state = structuredClone(DEFAULT_STATE);
+    }
+
+    function saveState() {
+      try { localStorage.setItem("intercity_cod_state_v2", JSON.stringify(state)); } catch {}
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      document.getElementById("toastMsg").textContent = msg;
+      el.classList.remove("hidden");
+      el.classList.add("flex");
+      setTimeout(() => { el.classList.add("hidden"); el.classList.remove("flex"); }, 3200);
+    }
+
+    function cityName(code) {
+      return (CITIES.find(c => c.code === code) || { name: code }).name;
+    }
+
+    function calcFee(origin, dest, weight) {
+      if (origin === dest) return 10;
+      const r = ROUTE_RULES.find(x => (x.a === origin && x.b === dest) || (x.a === dest && x.b === origin));
+      const base = r ? r.base : 20;
+      const extra = r ? r.extra : 3;
+      return Number((base + Math.max(0, Number(weight) - 1) * extra).toFixed(2));
+    }
+
+    function genSig(code, cod) {
+      let hash = 2166136261;
+      const str = code + "|" + cod + "|LY-SECRET";
+      for (let i = 0; i < str.length; i++) {
+        hash ^= str.charCodeAt(i);
+        hash = Math.imul(hash, 16777619);
+      }
+      return "hmac256:" + (hash >>> 0).toString(16).padStart(8, "0") + "a7c9e2";
+    }
+
+    // Role & Password Authentication Gate
+    function syncMerchantDropdowns() {
+      const merchants = state.users.filter(u => u.role === "MERCHANT").map(u => u.merchantScope || u.name);
+      const uniqueM = [...new Set(merchants)];
+      const fM = document.getElementById("fMerchant");
+      const sM = document.getElementById("settleMerchantFilter");
+      const prevF = fM.value;
+      const prevS = sM.value;
+      fM.innerHTML = uniqueM.map(m => `<option value="${m}">${m}</option>`).join("");
+      sM.innerHTML = `<option value="ALL">جميع التجار</option>` + uniqueM.map(m => `<option value="${m}">${m}</option>`).join("");
+      if (uniqueM.includes(prevF)) fM.value = prevF;
+      if (prevS === "ALL" || uniqueM.includes(prevS)) sM.value = prevS;
+    }
+
+    function renderRoleCards() {
+      document.getElementById("roleCardsGrid").innerHTML = state.users.map(u => {
+        const r = ROLES[u.role];
+        return `
+          <button type="button" onclick="quickFillLogin('${u.username}')" class="text-right p-3 rounded-xl border border-slate-200 hover:border-teal-600 hover:bg-teal-50/40 transition flex flex-col gap-1">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-[#0f2942]">${r.title.split('(')[0].trim()}</span>
+              <span class="text-[10px] font-mono text-teal-700">${u.username}</span>
+            </div>
+            <div class="font-bold text-[#0f2942] text-xs truncate">${u.name}</div>
+            <div class="text-[10px] text-slate-400 truncate">${u.scopeText || r.desc}</div>
+          </button>
+        `;
+      }).join("");
+      if (typeof lucide !== "undefined") lucide.createIcons();
+    }
+
+    window.quickFillLogin = function(username) {
+      const u = state.users.find(x => x.username === username);
+      if (!u) return;
+      document.getElementById("loginUsername").value = u.username;
+      document.getElementById("loginPassword").value = u.password;
+      document.getElementById("loginError").classList.add("hidden");
+    };
+
+    document.getElementById("loginForm").addEventListener("submit", e => {
+      e.preventDefault();
+      const uname = document.getElementById("loginUsername").value.trim();
+      const pass = document.getElementById("loginPassword").value;
+      const errBox = document.getElementById("loginError");
+      const user = state.users.find(u => u.username.toLowerCase() === uname.toLowerCase());
+      if (!user || user.password !== pass) {
+        errBox.textContent = "خطأ في المصادقة: اسم المستخدم أو كلمة المرور غير صحيحة.";
+        errBox.classList.remove("hidden");
+        return;
+      }
+      errBox.classList.add("hidden");
+      loginAsUser(user);
+    });
+
+    function loginAsUser(user) {
+      activeUser = user;
+      activeRole = user.role;
+      const role = ROLES[user.role];
+      document.getElementById("loginGate").classList.add("hidden");
+      document.getElementById("currentRoleBadge").textContent = `${user.name} (${user.username})`;
+      document.getElementById("activeRoleBanner").textContent = user.scopeText || role.desc;
+
+      document.querySelectorAll(".tab-btn").forEach(btn => {
+        const tab = btn.dataset.tab;
+        if (role.tabs.includes(tab)) {
+          btn.classList.remove("hidden");
+        } else {
+          btn.classList.add("hidden");
+        }
+      });
+
+      const scannerH = document.getElementById("scannerHeading");
+      const scannerS = document.getElementById("scannerSubheading");
+      if (activeRole === "CUSTOMER") {
+        scannerH.textContent = `بوابة تتبع المستلم — ${user.name}`;
+        scannerS.textContent = "تعرض هذه الشاشة طرودك الشخصية فقط ومبلغ الدفع عند الاستلام المطلوب";
+      } else if (activeRole === "COURIER") {
+        scannerH.textContent = `شاشة المندوب الميداني — ${user.name}`;
+        scannerS.textContent = "امسح رمز QR عند باب المستلم لتأكيد التسليم وتحصيل المبلغ أو تسجيل المرتجع";
+      } else if (activeRole === "HUB") {
+        scannerH.textContent = `شاشة مدير الفرع — ${user.name}`;
+        scannerS.textContent = "إدارة ومسح الطرود الصادرة من فرعك أو الواردة إليه فقط";
+      } else if (activeRole === "MERCHANT") {
+        scannerH.textContent = `تتبع شحنات — ${user.name}`;
+        scannerS.textContent = "تعرض هذه الشاشة خط سير طرود متجرك فقط";
+      } else {
+        scannerH.textContent = "محاكي مسح رمز QR والتتبع اللحظي";
+        scannerS.textContent = "اختر طرداً أو أدخل رقم التتبع لمحاكاة مسح نقاط العبور والتحقق من التوقيع الرقمي HMAC";
+      }
+
+      syncMerchantDropdowns();
+      const fMerch = document.getElementById("fMerchant");
+      if (activeRole === "MERCHANT" && user.merchantScope) {
+        fMerch.value = user.merchantScope;
+        fMerch.disabled = true;
+        fMerch.classList.add("bg-slate-100", "cursor-not-allowed");
+      } else {
+        fMerch.disabled = false;
+        fMerch.classList.remove("bg-slate-100", "cursor-not-allowed");
+      }
+
+      const scoped = getScopedShipments();
+      currentTrackCode = scoped.length ? scoped[0].code : "";
+      document.getElementById("trackInput").value = currentTrackCode;
+
+      switchTab(role.defaultTab);
+      showToast(`تم تسجيل الدخول بنجاح: ${user.name}`);
+    }
+
+    document.getElementById("btnSwitchRole").addEventListener("click", () => {
+      document.getElementById("loginGate").classList.remove("hidden");
+    });
+
+    function switchTab(target) {
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("tab-active"));
+      const btn = document.querySelector(`.tab-btn[data-tab="${target}"]`);
+      if (btn) btn.classList.add("tab-active");
+      document.querySelectorAll(".tab-panel").forEach(p => p.classList.add("hidden"));
+      document.getElementById("tab-" + target).classList.remove("hidden");
+      renderAll();
+    }
+
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    });
+
+    // Populate City Selects
+    const fOrigin = document.getElementById("fOrigin");
+    const fDest = document.getElementById("fDest");
+    CITIES.forEach((c, idx) => {
+      fOrigin.add(new Option(c.name, c.code, idx === 0, idx === 0));
+      fDest.add(new Option(c.name, c.code, idx === 1, idx === 1));
+    });
+
+    function updatePreviewCalc() {
+      const fee = calcFee(fOrigin.value, fDest.value, document.getElementById("fWeight").value);
+      const cod = Number(document.getElementById("fCod").value || 0);
+      document.getElementById("previewFee").textContent = fee.toFixed(2) + " د.ل";
+      document.getElementById("previewNet").textContent = Math.max(0, cod - fee).toFixed(2) + " د.ل";
+    }
+    ["fOrigin", "fDest", "fWeight", "fCod"].forEach(id => {
+      document.getElementById(id).addEventListener("input", updatePreviewCalc);
+    });
+
+    // Create Shipment
+    document.getElementById("createShipmentForm").addEventListener("submit", e => {
+      e.preventDefault();
+      if (fOrigin.value === fDest.value) {
+        showToast("يرجى اختيار مدينتين مختلفتين للشحن بين المدن.");
+        return;
+      }
+      state.seq += 1;
+      const code = `LY-${fOrigin.value}-${fDest.value}-${String(state.seq).padStart(6, "0")}`;
+      const weight = Number(document.getElementById("fWeight").value);
+      const cod = Number(document.getElementById("fCod").value);
+      const fee = calcFee(fOrigin.value, fDest.value, weight);
+      const now = new Date().toISOString().slice(0, 16).replace("T", " ");
+      const shipment = {
+        code,
+        merchant: document.getElementById("fMerchant").value,
+        origin: fOrigin.value,
+        dest: fDest.value,
+        recName: document.getElementById("fRecName").value.trim(),
+        recPhone: document.getElementById("fRecPhone").value.trim(),
+        weight,
+        cod,
+        fee,
+        status: "CREATED",
+        settled: false,
+        sig: genSig(code, cod),
+        events: [{ status: "CREATED", actor: "التاجر", time: now }]
+      };
+      state.shipments.unshift(shipment);
+      saveState();
+      renderAll();
+      openWaybillModal(code);
+      showToast("تم إنشاء الشحنة وتوليد رمز QR المشفّر بنجاح.");
+      e.target.reset();
+      if (activeRole === "MERCHANT" && activeUser && activeUser.merchantScope) {
+        document.getElementById("fMerchant").value = activeUser.merchantScope;
+      }
+      fOrigin.selectedIndex = 0;
+      fDest.selectedIndex = 1;
+      updatePreviewCalc();
+    });
+
+    // Charts
+    let routesChartInst = null;
+    let codChartInst = null;
+
+    function renderDashboard() {
+      const scopedList = getScopedShipments();
+      const total = scopedList.length;
+      const inTransit = scopedList.filter(s => ["AT_HUB", "IN_TRANSIT", "ARRIVED_DEST", "OUT_FOR_DELIVERY"].includes(s.status)).length;
+      const pendingCod = scopedList.filter(s => s.status === "DELIVERED" && !s.settled).reduce((a, b) => a + b.cod, 0);
+      const settledNet = state.batches.reduce((a, b) => a + b.net, 0);
+
+      const cards = [
+        { label: "إجمالي الطرود المسجلة", val: total, icon: "package", color: "text-[#0f2942]", bg: "bg-blue-50" },
+        { label: "طرود قيد النقل بين المدن", val: inTransit, icon: "truck", color: "text-indigo-700", bg: "bg-indigo-50" },
+        { label: "عهدة COD بانتظار التسوية", val: pendingCod.toFixed(2) + " د.ل", icon: "clock", color: "text-amber-700", bg: "bg-amber-50" },
+        { label: "صافي المبالغ المسوّاة للتجار", val: settledNet.toFixed(2) + " د.ل", icon: "check-circle-2", color: "text-teal-700", bg: "bg-teal-50" }
+      ];
+      document.getElementById("kpiCards").innerHTML = cards.map(c => `
+        <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 flex items-center justify-between">
+          <div>
+            <p class="text-xs text-slate-500 font-semibold">${c.label}</p>
+            <p class="text-xl font-extrabold mt-1 ${c.color}">${c.val}</p>
+          </div>
+          <div class="w-11 h-11 rounded-xl ${c.bg} flex items-center justify-center">
+            <i data-lucide="${c.icon}" class="w-5 h-5 ${c.color}"></i>
+          </div>
+        </div>
+      `).join("");
+
+      const routeCounts = {};
+      scopedList.forEach(s => {
+        const key = `${cityName(s.origin)} ← ${cityName(s.dest)}`;
+        routeCounts[key] = (routeCounts[key] || 0) + 1;
+      });
+      if (routesChartInst) routesChartInst.destroy();
+      routesChartInst = new Chart(document.getElementById("routesChart"), {
+        type: "bar",
+        data: {
+          labels: Object.keys(routeCounts),
+          datasets: [{ label: "عدد الطرود", data: Object.values(routeCounts), backgroundColor: "#0d9488", borderRadius: 6 }]
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+      });
+
+      const pendingNet = scopedList.filter(s => s.status === "DELIVERED" && !s.settled).reduce((a, b) => a + Math.max(0, b.cod - b.fee), 0);
+      const totalFees = scopedList.filter(s => ["DELIVERED", "SETTLED"].includes(s.status)).reduce((a, b) => a + b.fee, 0);
+      if (codChartInst) codChartInst.destroy();
+      codChartInst = new Chart(document.getElementById("codChart"), {
+        type: "doughnut",
+        data: {
+          labels: ["مستحق بانتظار التسوية", "تمت تسويته للتجار", "رسوم الشحن المحققة"],
+          datasets: [{ data: [pendingNet, settledNet, totalFees], backgroundColor: ["#d97706", "#0d9488", "#0f2942"] }]
+        },
+        options: { responsive: true, maintainAspectRatio: false }
+      });
+
+      document.getElementById("recentActivityBody").innerHTML = scopedList.slice(0, 6).map(s => {
+        const meta = STATUS_META[s.status];
+        const last = s.events[s.events.length - 1];
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="py-2.5 px-3 font-mono font-bold text-[#0f2942]">${s.code}</td>
+            <td class="py-2.5 px-3">${cityName(s.origin)} ← ${cityName(s.dest)}</td>
+            <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded-full text-xs font-bold ${meta.color}">${meta.label}</span></td>
+            <td class="py-2.5 px-3 font-bold">${s.cod.toFixed(2)} د.ل</td>
+            <td class="py-2.5 px-3 text-xs text-slate-500">${last.time}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function renderShipmentsTable() {
+      const q = document.getElementById("searchShipments").value.trim().toLowerCase();
+      const st = document.getElementById("filterStatus").value;
+      const rows = getScopedShipments().filter(s => {
+        const matchQ = !q || s.code.toLowerCase().includes(q) || s.recName.toLowerCase().includes(q) || s.merchant.toLowerCase().includes(q);
+        const matchS = st === "ALL" || s.status === st;
+        return matchQ && matchS;
+      });
+      document.getElementById("shipmentsTableBody").innerHTML = rows.map(s => {
+        const meta = STATUS_META[s.status];
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="py-2.5 px-2 font-mono text-xs font-bold text-[#0f2942]">${s.code}</td>
+            <td class="py-2.5 px-2">
+              <div class="font-bold text-xs">${s.recName}</div>
+              <div class="text-[11px] text-slate-500">${s.merchant}</div>
+            </td>
+            <td class="py-2.5 px-2 text-xs">${cityName(s.origin)} ← ${cityName(s.dest)}</td>
+            <td class="py-2.5 px-2 font-bold text-xs">${s.cod.toFixed(2)} د.ل</td>
+            <td class="py-2.5 px-2"><span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${meta.color}">${meta.label}</span></td>
+            <td class="py-2.5 px-2 flex gap-1">
+              <button onclick="openWaybillModal('${s.code}')" class="text-xs bg-slate-100 hover:bg-slate-200 px-2 py-1 rounded font-semibold">QR</button>
+              <button onclick="jumpToTracker('${s.code}')" class="text-xs bg-teal-50 text-teal-700 hover:bg-teal-100 px-2 py-1 rounded font-semibold">تتبع</button>
+            </td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    document.getElementById("searchShipments").addEventListener("input", renderShipmentsTable);
+    document.getElementById("filterStatus").addEventListener("change", renderShipmentsTable);
+
+    // Waybill Modal
+    let activeModalCode = null;
+    window.openWaybillModal = function(code) {
+      const s = state.shipments.find(x => x.code === code);
+      if (!s) return;
+      activeModalCode = code;
+      document.getElementById("wbCode").textContent = s.code;
+      document.getElementById("wbRoute").textContent = `${cityName(s.origin)} ← ${cityName(s.dest)}`;
+      document.getElementById("wbMerchant").textContent = s.merchant;
+      document.getElementById("wbRec").textContent = s.recName;
+      document.getElementById("wbPhone").textContent = s.recPhone;
+      document.getElementById("wbWeight").textContent = s.weight + " كجم";
+      document.getElementById("wbCod").textContent = s.cod.toFixed(2) + " د.ل";
+      document.getElementById("wbSig").textContent = s.sig;
+      const box = document.getElementById("wbQrBox");
+      box.innerHTML = "";
+      const payload = JSON.stringify({ tid: s.code, org: s.origin, dst: s.dest, cod: s.cod, sig: s.sig });
+      if (typeof QRCode !== "undefined") {
+        new QRCode(box, { text: payload, width: 140, height: 140, correctLevel: QRCode.CorrectLevel.Q });
+      } else {
+        box.textContent = s.code;
+      }
+      const modal = document.getElementById("qrModal");
+      modal.classList.remove("hidden");
+      modal.classList.add("flex");
+    };
+
+    document.getElementById("closeQrModal").addEventListener("click", () => {
+      document.getElementById("qrModal").classList.add("hidden");
+      document.getElementById("qrModal").classList.remove("flex");
+    });
+    document.getElementById("btnPrintWaybill").addEventListener("click", () => window.print());
+    document.getElementById("btnGoTrackModal").addEventListener("click", () => {
+      document.getElementById("closeQrModal").click();
+      if (activeModalCode) jumpToTracker(activeModalCode);
+    });
+
+    // Scanner & Tracker (Respects activeRole RBAC)
+    let currentTrackCode = state.shipments[0].code;
+    window.jumpToTracker = function(code) {
+      currentTrackCode = code;
+      document.getElementById("trackInput").value = code;
+      switchTab("scanner");
+    };
+
+    document.getElementById("btnTrackLookup").addEventListener("click", () => {
+      const val = document.getElementById("trackInput").value.trim();
+      if (!val) return;
+      const exists = state.shipments.find(s => s.code.toLowerCase() === val.toLowerCase());
+      if (!exists) {
+        showToast("لم يتم العثور على شحنة بهذا الرقم.");
+        return;
+      }
+      const found = getScopedShipments().find(s => s.code.toLowerCase() === val.toLowerCase());
+      if (!found) {
+        showToast("عذراً: هذه الشحنة لا تقع ضمن نطاق صلاحية حسابك الحالي.");
+        return;
+      }
+      currentTrackCode = found.code;
+      renderScanner();
+    });
+
+    window.advanceState = function(code, nextStatus) {
+      const allowedByRole = ROLES[activeRole].allowedTransitions;
+      if (!allowedByRole.includes(nextStatus)) {
+        showToast("عذراً: صلاحيتك الحالية لا تسمح بتنفيذ هذا الإجراء.");
+        return;
+      }
+      const s = state.shipments.find(x => x.code === code);
+      if (!s) return;
+      const now = new Date().toISOString().slice(0, 16).replace("T", " ");
+      let actor = ROLES[activeRole].title;
+      if (nextStatus === "AT_HUB") actor = `فرع ${cityName(s.origin)}`;
+      if (nextStatus === "IN_TRANSIT") actor = "خط النقل بين المدن";
+      if (nextStatus === "ARRIVED_DEST") actor = `فرع ${cityName(s.dest)}`;
+      if (nextStatus === "OUT_FOR_DELIVERY") actor = "مندوب التوصيل الميداني";
+      if (nextStatus === "DELIVERED") actor = `المندوب (تحصيل ${s.cod.toFixed(2)} د.ل)`;
+      if (nextStatus === "RETURNED") { actor = "المندوب (تعذر التسليم)"; s.cod = 0; }
+      s.status = nextStatus;
+      s.events.push({ status: nextStatus, actor, time: now });
+      saveState();
+      renderAll();
+      showToast(`تم مسح QR وتحديث الحالة إلى: ${STATUS_META[nextStatus].label}`);
+    };
+
+    function renderScanner() {
+      const scoped = getScopedShipments();
+      document.getElementById("quickTrackChips").innerHTML = scoped.slice(0, 6).map(s => `
+        <button onclick="jumpToTracker('${s.code}')" class="text-xs px-3 py-1 rounded-full border ${s.code === currentTrackCode ? 'bg-[#0f2942] text-white border-[#0f2942]' : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100'} font-mono">
+          ${s.code}
+        </button>
+      `).join("");
+
+      const s = scoped.find(x => x.code === currentTrackCode) || scoped[0];
+      if (!s) {
+        document.getElementById("trackingResult").innerHTML = `<div class="lg:col-span-3 bg-slate-50 rounded-xl p-6 text-center text-sm text-slate-500 border border-slate-200">لا توجد شحنات متاحة ضمن نطاق حسابك الحالي.</div>`;
+        return;
+      }
+      const meta = STATUS_META[s.status];
+      const allowedByRole = ROLES[activeRole].allowedTransitions;
+      const transitions = (NEXT_TRANSITIONS[s.status] || []).filter(t => allowedByRole.includes(t.to));
+      const pct = s.status === "RETURNED" ? 100 : Math.round((meta.step / 7) * 100);
+
+      document.getElementById("trackingResult").innerHTML = `
+        <div class="bg-slate-50 rounded-xl p-4 border border-slate-200 space-y-3">
+          <div class="flex justify-between items-center">
+            <span class="font-mono font-extrabold text-[#0f2942]">${s.code}</span>
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-bold ${meta.color}">${meta.label}</span>
+          </div>
+          <div class="w-full bg-slate-200 rounded-full h-2.5">
+            <div class="bg-teal-600 h-2.5 rounded-full transition-all" style="width:${pct}%"></div>
+          </div>
+          <div class="text-xs space-y-1.5 pt-2">
+            <div><span class="text-slate-500">المسار:</span> <strong>${cityName(s.origin)} ← ${cityName(s.dest)}</strong></div>
+            <div><span class="text-slate-500">التاجر:</span> <strong>${s.merchant}</strong></div>
+            <div><span class="text-slate-500">المستلم:</span> <strong>${s.recName} (${s.recPhone})</strong></div>
+            <div><span class="text-slate-500">مبلغ COD:</span> <strong class="text-amber-700">${s.cod.toFixed(2)} د.ل</strong></div>
+            <div><span class="text-slate-500">التوقيع الرقمي:</span> <span class="font-mono text-[11px] text-teal-700">${s.sig} (موثق)</span></div>
+          </div>
+          <div class="pt-2 space-y-2">
+            ${transitions.map(t => `
+              <button onclick="advanceState('${s.code}', '${t.to}')" class="w-full bg-[#0f2942] hover:bg-slate-800 text-white text-xs font-bold py-2 px-3 rounded-lg transition">
+                محاكاة مسح QR: ${t.label}
+              </button>
+            `).join("")}
+            ${transitions.length === 0 ? `<p class="text-xs text-slate-500 text-center py-2">${allowedByRole.length === 0 ? 'عرض التتبع للقراءة فقط حسب صلاحيات دورك الحالي.' : 'لا توجد خطوة مسح متاحة لدورك في هذه المرحلة.'}</p>` : ''}
+          </div>
+        </div>
+        <div class="lg:col-span-2 bg-white rounded-xl p-4 border border-slate-200">
+          <h3 class="font-bold text-sm text-[#0f2942] mb-4">السجل الزمني لسلسلة الحيازة (Chain of Custody)</h3>
+          <ol class="relative border-r-2 border-teal-600 pr-5 space-y-4">
+            ${s.events.slice().reverse().map(ev => `
+              <li class="relative">
+                <span class="absolute -right-[27px] top-1 w-3 h-3 rounded-full bg-teal-600 ring-4 ring-white"></span>
+                <div class="flex flex-wrap justify-between gap-1">
+                  <strong class="text-sm text-[#0f2942]">${(STATUS_META[ev.status] || {label: ev.status}).label}</strong>
+                  <span class="text-xs text-slate-400 font-mono">${ev.time}</span>
+                </div>
+                <p class="text-xs text-slate-600 mt-0.5">بواسطة: ${ev.actor}</p>
+              </li>
+            `).join("")}
+          </ol>
+        </div>
+      `;
+    }
+
+    // COD Settlement
+    function renderSettlement() {
+      const mFilter = document.getElementById("settleMerchantFilter").value;
+      const pending = state.shipments.filter(s => s.status === "DELIVERED" && !s.settled && (mFilter === "ALL" || s.merchant === mFilter));
+      document.getElementById("pendingSettlementBody").innerHTML = pending.length === 0
+        ? `<tr><td colspan="6" class="py-6 text-center text-slate-400 text-xs">لا توجد طرود مسلمة بانتظار التسوية لهذا التاجر.</td></tr>`
+        : pending.map(s => {
+            const net = Math.max(0, s.cod - s.fee);
+            return `
+              <tr class="hover:bg-slate-50">
+                <td class="py-2.5 px-2"><input type="checkbox" class="settle-chk rounded" value="${s.code}" checked /></td>
+                <td class="py-2.5 px-2 font-mono text-xs font-bold">${s.code}</td>
+                <td class="py-2.5 px-2 text-xs">${s.merchant}</td>
+                <td class="py-2.5 px-2 text-xs font-bold">${s.cod.toFixed(2)}</td>
+                <td class="py-2.5 px-2 text-xs text-amber-700">${s.fee.toFixed(2)}</td>
+                <td class="py-2.5 px-2 text-xs font-extrabold text-teal-700">${net.toFixed(2)} د.ل</td>
+              </tr>
+            `;
+          }).join("");
+
+      document.querySelectorAll(".settle-chk").forEach(chk => chk.addEventListener("change", updateBatchSummary));
+      updateBatchSummary();
+
+      document.getElementById("batchesList").innerHTML = state.batches.map(b => `
+        <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex justify-between items-center">
+          <div>
+            <div class="font-mono font-bold text-[#0f2942]">${b.batchCode}</div>
+            <div class="text-slate-500">${b.merchant} (${b.count} طرود)</div>
+          </div>
+          <div class="text-left">
+            <div class="font-extrabold text-teal-700">${b.net.toFixed(2)} د.ل</div>
+            <div class="text-[10px] text-slate-400">${b.date}</div>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function updateBatchSummary() {
+      const checked = Array.from(document.querySelectorAll(".settle-chk:checked")).map(c => c.value);
+      const items = state.shipments.filter(s => checked.includes(s.code));
+      const gross = items.reduce((a, b) => a + b.cod, 0);
+      const fees = items.reduce((a, b) => a + b.fee, 0);
+      const net = Math.max(0, gross - fees);
+      document.getElementById("sumCount").textContent = items.length;
+      document.getElementById("sumGross").textContent = gross.toFixed(2) + " د.ل";
+      document.getElementById("sumFees").textContent = fees.toFixed(2) + " د.ل";
+      document.getElementById("sumNet").textContent = net.toFixed(2) + " د.ل";
+      document.getElementById("btnExecuteBatch").disabled = items.length === 0;
+    }
+
+    document.getElementById("selectAllPending").addEventListener("change", e => {
+      document.querySelectorAll(".settle-chk").forEach(c => c.checked = e.target.checked);
+      updateBatchSummary();
+    });
+    document.getElementById("settleMerchantFilter").addEventListener("change", renderSettlement);
+
+    document.getElementById("btnExecuteBatch").addEventListener("click", () => {
+      const checked = Array.from(document.querySelectorAll(".settle-chk:checked")).map(c => c.value);
+      if (checked.length === 0) return;
+      const items = state.shipments.filter(s => checked.includes(s.code));
+      const batchCode = `BATCH-2026-${String(92 + state.batches.length).padStart(4, "0")}`;
+      const now = new Date().toISOString().slice(0, 16).replace("T", " ");
+      const gross = items.reduce((a, b) => a + b.cod, 0);
+      const fees = items.reduce((a, b) => a + b.fee, 0);
+      const net = Math.max(0, gross - fees);
+      const merchants = [...new Set(items.map(i => i.merchant))].join("، ");
+      items.forEach(s => {
+        s.settled = true;
+        s.status = "SETTLED";
+        s.events.push({ status: "SETTLED", actor: `المحاسب (${batchCode})`, time: now });
+      });
+      state.batches.unshift({ batchCode, merchant: merchants, count: items.length, gross, fees, net, date: now });
+      saveState();
+      renderAll();
+      showToast(`تم اعتماد دفعة التسوية ${batchCode} بمبلغ صافي ${net.toFixed(2)} د.ل`);
+    });
+
+    function renderTariffs() {
+      document.getElementById("tariffsTableBody").innerHTML = ROUTE_RULES.map(r => `
+        <tr class="hover:bg-slate-50">
+          <td class="py-2.5 px-3 font-bold text-[#0f2942]">${cityName(r.a)} ↔ ${cityName(r.b)}</td>
+          <td class="py-2.5 px-3 font-semibold">${r.base.toFixed(2)} د.ل</td>
+          <td class="py-2.5 px-3">${r.extra.toFixed(2)} د.ل / كجم</td>
+          <td class="py-2.5 px-3 text-teal-700 font-semibold">${r.sla}</td>
+        </tr>
+      `).join("");
+    }
+
+    document.getElementById("btnResetDemo").addEventListener("click", () => {
+      state = structuredClone(DEFAULT_STATE);
+      saveState();
+      renderAll();
+      showToast("تمت استعادة البيانات التجريبية الافتراضية.");
+    });
+
+    function renderUsers() {
+      const tbody = document.getElementById("usersTableBody");
+      if (!tbody) return;
+      tbody.innerHTML = state.users.map(u => {
+        const r = ROLES[u.role];
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="py-2.5 px-3 font-bold text-[#0f2942] text-xs">${u.name}</td>
+            <td class="py-2.5 px-3 text-xs"><span class="px-2 py-0.5 rounded-full bg-slate-100 font-bold">${r.title.split('(')[0].trim()}</span></td>
+            <td class="py-2.5 px-3 font-mono text-xs">${u.username}</td>
+            <td class="py-2.5 px-3 font-mono text-xs text-slate-500">${u.password}</td>
+            <td class="py-2.5 px-3 text-xs text-slate-600">${u.scopeText || "-"}</td>
+            <td class="py-2.5 px-3 flex gap-1">
+              <button onclick="resetUserPass('${u.id}')" class="text-[11px] bg-slate-100 hover:bg-slate-200 px-2 py-1 rounded font-semibold">تصفير 123456</button>
+              ${u.role !== "ADMIN" ? `<button onclick="deleteUser('${u.id}')" class="text-[11px] bg-rose-50 text-rose-700 hover:bg-rose-100 px-2 py-1 rounded font-semibold">حذف</button>` : ""}
+            </td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    window.resetUserPass = function(uid) {
+      const u = state.users.find(x => x.id === uid);
+      if (!u) return;
+      u.password = "123456";
+      saveState();
+      renderUsers();
+      syncMerchantDropdowns();
+    renderRoleCards();
+      showToast(`تمت إعادة تعيين كلمة مرور ${u.username} إلى 123456`);
+    };
+
+    window.deleteUser = function(uid) {
+      state.users = state.users.filter(x => x.id !== uid);
+      saveState();
+      syncMerchantDropdowns();
+      renderUsers();
+      renderRoleCards();
+      showToast("تم حذف الحساب من المنظومة.");
+    };
+
+    document.getElementById("createUserForm").addEventListener("submit", e => {
+      e.preventDefault();
+      const role = document.getElementById("uRole").value;
+      const name = document.getElementById("uName").value.trim();
+      const username = document.getElementById("uUsername").value.trim();
+      const password = document.getElementById("uPassword").value.trim() || "123456";
+      const extra = document.getElementById("uExtra").value.trim();
+      if (state.users.some(u => u.username.toLowerCase() === username.toLowerCase())) {
+        showToast("اسم المستخدم موجود مسبقاً، يرجى اختيار اسم آخر.");
+        return;
+      }
+      const newUser = {
+        id: "u" + Date.now(),
+        username,
+        password,
+        role,
+        name,
+        scopeText: role === "MERCHANT" ? `طرود ${name} فقط` : (role === "HUB" ? `فرع ${extra || "TRP"}` : (role === "CUSTOMER" ? `طرود الهاتف ${extra || "091-0000000"}` : ROLES[role].desc))
+      };
+      if (role === "MERCHANT") newUser.merchantScope = name;
+      if (role === "HUB") newUser.branchScope = (extra || "TRP").toUpperCase();
+      if (role === "CUSTOMER") newUser.customerPhone = extra || "091-0000000";
+
+      state.users.push(newUser);
+      saveState();
+      syncMerchantDropdowns();
+      renderUsers();
+      renderRoleCards();
+      e.target.reset();
+      document.getElementById("uPassword").value = "123456";
+      showToast(`تم إنشاء حساب ${name} (${username}) بكلمة مرور ${password}`);
+    });
+
+    function renderAll() {
+      renderDashboard();
+      renderShipmentsTable();
+      renderScanner();
+      renderSettlement();
+      renderTariffs();
+      renderUsers();
+      if (typeof lucide !== "undefined") lucide.createIcons();
+    }
+
+    renderRoleCards();
+    updatePreviewCalc();
+    renderAll();
+  </script>
+</body>
+</html>
